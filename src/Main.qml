@@ -23,6 +23,29 @@ ApplicationWindow {
     readonly property bool full: visibility === Window.FullScreen
     property int previousVisibility: Window.Windowed
     property bool helpVisible: false
+    property bool closeAfterRecording: false
+    readonly property bool recordingBusy: backend.recorder.recording || backend.recorder.finalizing
+    readonly property string recordingStatus: {
+        void translator.language
+        return backend.recorder.status
+    }
+
+    onClosing: function(event) {
+        if (recordingBusy) {
+            event.accepted = false
+            closeAfterRecording = true
+            if (backend.recorder.recording)
+                backend.toggleRecording()
+        }
+    }
+
+    Connections {
+        target: backend.recorder
+        function onChanged() {
+            if (win.closeAfterRecording && !win.recordingBusy)
+                Qt.callLater(win.close)
+        }
+    }
     readonly property string streamStatus: {
         void translator.language
         return backend.status
@@ -79,7 +102,12 @@ ApplicationWindow {
     Shortcut { sequence: "S"; onActivated: backend.enhanced = !backend.enhanced }
     Shortcut { sequence: "M"; onActivated: backend.muted = !backend.muted }
     Shortcut { sequence: "?"; onActivated: win.helpVisible = !win.helpVisible }
-    Shortcut { sequence: "Q"; onActivated: Qt.quit() }
+    Shortcut {
+        sequence: "R"
+        enabled: backend.live && !backend.recorder.finalizing
+        onActivated: backend.toggleRecording()
+    }
+    Shortcut { sequence: "Q"; onActivated: win.close() }
 
     Item {
         anchors.fill: parent
@@ -101,6 +129,7 @@ ApplicationWindow {
 
                 Label {
                     text: "Vetra"
+                    visible: win.width >= 610
                     color: theme.foreground
                     font.pixelSize: 20
                     font.weight: Font.DemiBold
@@ -114,6 +143,11 @@ ApplicationWindow {
                     text: backend.muted ? qsTr("Unmute") : qsTr("Mute")
                     enabled: backend.audioAvailable
                     onClicked: backend.muted = !backend.muted
+                }
+                Button {
+                    text: backend.recorder.recording ? qsTr("Stop recording") : qsTr("Record")
+                    enabled: backend.live && !backend.recorder.finalizing
+                    onClicked: backend.toggleRecording()
                 }
                 ToolButton {
                     id: videoSettings
@@ -242,6 +276,24 @@ ApplicationWindow {
                     }
                 }
 
+                Rectangle {
+                    visible: win.full && (win.recordingBusy || backend.recorder.hasError)
+                    anchors.top: parent.top
+                    anchors.left: parent.left
+                    anchors.margins: 18
+                    width: recordLabel.implicitWidth + 24
+                    height: recordLabel.implicitHeight + 16
+                    radius: theme.radius
+                    color: "#df12141a"
+                    border.color: backend.recorder.recording ? "#ff6b71" : "#50ffffff"
+                    Label {
+                        id: recordLabel
+                        anchors.centerIn: parent
+                        color: "#f2f3f5"
+                        text: win.recordingStatus
+                    }
+                }
+
                 HoverHandler {
                     enabled: win.full && !win.helpVisible
                     cursorShape: Qt.BlankCursor
@@ -287,6 +339,7 @@ ApplicationWindow {
                         Label { text: qsTr("G   Toggle 120 FPS interpolation") }
                         Label { text: qsTr("S   Toggle detail enhancement") }
                         Label { text: qsTr("I   Toggle fullscreen metrics") }
+                        Label { text: qsTr("R   Start or stop recording") }
                         Label { text: qsTr("Q   Quit") }
                     }
                 }
@@ -304,7 +357,7 @@ ApplicationWindow {
                     color: backend.live ? theme.accent : theme.foreground
                 }
                 Label {
-                    text: win.audioStatus || win.streamStatus
+                    text: win.recordingStatus || win.audioStatus || win.streamStatus
                     Layout.fillWidth: true
                     elide: Text.ElideRight
                 }

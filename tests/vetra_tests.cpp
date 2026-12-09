@@ -1,3 +1,4 @@
+#include <QProcess>
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
@@ -185,6 +186,42 @@ private slots:
             QVERIFY(!backend.live());
             QVERIFY(!sink.videoFrame().isValid());
         }
+    }
+
+    void recordingFinalizesWithVideoAndAudio() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const bool hardware = qEnvironmentVariableIsSet("VETRA_TEST_HARDWARE");
+        Backend backend(!hardware, nullptr, dir.path());
+        QVideoSink sink;
+        backend.setVideoSink(&sink);
+        backend.start();
+        QTRY_VERIFY_WITH_TIMEOUT(backend.live() || !backend.active(), 5000);
+        QVERIFY2(backend.live(), qPrintable(backend.status()));
+        if (hardware) {
+            QTRY_VERIFY_WITH_TIMEOUT(backend.audioAvailable() || !backend.audioStatus().isEmpty(), 5000);
+            QVERIFY2(backend.audioAvailable(), qPrintable(backend.audioStatus()));
+        }
+
+        backend.toggleRecording();
+        QVERIFY2(backend.recorder()->recording(), qPrintable(backend.recorder()->status()));
+        QTest::qWait(1200);
+        backend.toggleRecording();
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.recorder()->finalizing(), 9000);
+        QVERIFY2(!backend.recorder()->hasError(), qPrintable(backend.recorder()->status()));
+        const auto path = backend.recorder()->savedPath();
+        QVERIFY(QFileInfo(path).size() > 0);
+        QProcess probe;
+        probe.start("ffprobe", {"-v", "error", "-show_entries", "stream=codec_name,codec_type,width,height",
+                                 "-of", "compact", path});
+        QVERIFY(probe.waitForFinished(4000));
+        QCOMPARE(probe.exitCode(), 0);
+        const auto streams = probe.readAllStandardOutput();
+        qInfo().noquote() << streams.trimmed();
+        QVERIFY(streams.contains("codec_type=video|width=1920|height=1080"));
+        QVERIFY(streams.contains("codec_type=audio"));
+        QVERIFY(backend.live());
+        backend.stop();
     }
 
     void interpolationSkipsCutsAndTimestampsMidpoints() {
@@ -426,7 +463,7 @@ private slots:
         Translator translator(dir.path() + "/language");
         QCoreApplication::installTranslator(&translator);
         Theme theme(dir.path());
-        Backend backend(true);
+        Backend backend(true, nullptr, dir.path());
 
         QQmlApplicationEngine engine;
         QStringList warnings;

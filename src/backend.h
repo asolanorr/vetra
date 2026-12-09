@@ -11,12 +11,15 @@
 #include <chrono>
 #include <mutex>
 
+#include "recorder.h"
+
 struct _GstElement;
 struct _GstSample;
 class QProcess;
 
 class Backend : public QObject {
     Q_OBJECT
+    Q_PROPERTY(Recorder *recorder READ recorder CONSTANT)
     Q_PROPERTY(bool active READ active NOTIFY changed)
     Q_PROPERTY(bool live READ live NOTIFY changed)
     Q_PROPERTY(bool audioAvailable READ audioAvailable NOTIFY changed)
@@ -31,8 +34,11 @@ class Backend : public QObject {
     Q_PROPERTY(QString audioStatus READ audioStatus NOTIFY changed)
 
 public:
-    explicit Backend(bool demo = false, QObject *parent = nullptr);
+    explicit Backend(bool demo = false, QObject *parent = nullptr, QString recordingDirectory = {});
     ~Backend() override;
+
+    Recorder *recorder() { return &m_recorder; }
+    Q_INVOKABLE void toggleRecording();
 
     bool active() const { return m_video != nullptr; }
     bool live() const { return m_live; }
@@ -86,6 +92,9 @@ private:
     void failAudio(const QString &error);
 
     const bool m_demo;
+    const QString m_recordingDirectory;
+    Recorder m_recorder;
+    QByteArray m_audioDevice;
     bool m_live = false;
     bool m_muted = false;
     unsigned m_generation = 0;

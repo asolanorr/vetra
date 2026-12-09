@@ -3,6 +3,7 @@
 
 #include <QDir>
 #include <QProcess>
+#include <QStandardPaths>
 #include <QVideoFrame>
 #include <QVideoFrameFormat>
 
@@ -38,7 +39,8 @@ GstElement *makePipeline(const char *description, QString &error) {
 }
 }
 
-Backend::Backend(bool demo, QObject *parent) : QObject(parent), m_demo(demo) {
+Backend::Backend(bool demo, QObject *parent, QString recordingDirectory)
+    : QObject(parent), m_demo(demo), m_recordingDirectory(std::move(recordingDirectory)) {
     gst_init(nullptr, nullptr);
     m_midpointTimer.setSingleShot(true);
     m_midpointTimer.setTimerType(Qt::PreciseTimer);
@@ -66,6 +68,18 @@ QString Backend::audioStatus() const {
     return m_audioError.isEmpty() ? QString() : tr("Audio unavailable · %1").arg(m_audioError);
 }
 
+void Backend::toggleRecording() {
+    if (m_recorder.recording()) {
+        m_recorder.stop();
+    } else if (live() && !m_recorder.finalizing()) {
+        const QString movies = QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);
+        const QString directory = m_recordingDirectory.isEmpty()
+            ? QDir(movies.isEmpty() ? QDir::homePath() : movies).filePath("Vetra")
+            : m_recordingDirectory;
+        m_recorder.start(directory, m_audioDevice, m_demo);
+    }
+}
+
 void Backend::setVideoSink(QVideoSink *sink) {
     m_sink = sink;
 }
@@ -75,6 +89,7 @@ void Backend::start() {
         return;
     m_error.clear();
     m_audioError.clear();
+    m_audioDevice.clear();
 
     const QDir devices("/dev/v4l/by-id");
     const auto candidates = devices.entryList({"usb-*Game_Capture_Neo*-video-index0"}, QDir::Files | QDir::System);
@@ -128,6 +143,7 @@ void Backend::start() {
 }
 
 void Backend::stop() {
+    m_recorder.stop();
     ++m_generation;
     if (auto *probe = std::exchange(m_probe, nullptr)) {
         probe->disconnect(this);
@@ -237,6 +253,7 @@ void Backend::acceptFrame(GstSample *sample) {
     Presentation next;
     next.firstCaptured = next.captured = Clock::now();
     m_captureCount.fetch_add(1, std::memory_order_relaxed);
+    m_recorder.push(owned.get());
     next.effects = m_effects.load();
     next.first = copyFrame(owned.get());
     if (!next.first.isValid())
@@ -441,6 +458,7 @@ void Backend::findAudio(const QString &deviceId) {
             failAudio(tr("The Neo audio input was not found."));
             return;
         }
+        m_audioDevice = name;
         m_audio = makePipeline(
             "pulsesrc name=input buffer-time=30000 latency-time=10000 do-timestamp=true"
             " ! queue max-size-buffers=3 max-size-bytes=0 max-size-time=0 leaky=downstream"

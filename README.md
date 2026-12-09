@@ -10,11 +10,14 @@ Vetra displays the Elgato Game Capture Neo on the Linux desktop with fullscreen 
 | Esc | Dismiss shortcuts or leave fullscreen |
 | Space | Start or stop capture |
 | M | Toggle mute |
+| R | Start or stop recording |
 | G | Toggle 120 FPS interpolation |
 | I | Toggle fullscreen metrics |
 | S | Toggle detail enhancement |
 | ? | Show shortcuts |
 | Q | Quit |
+
+To record, press **Record** or **R**. Press it again to finish the file. Recordings are saved as Matroska files in the **Vetra** folder inside your system’s Videos directory. They contain the original 1080p60 capture and the Neo’s audio when available. Preview interpolation, sharpness, and local mute affect playback only. Recording uses H.264 hardware encoding if GStreamer exposes NVENC, and Motion JPEG otherwise.
 
 The app requests 1080p60 NV12 directly from V4L2. In direct mode, the GStreamer sink and GUI handoff each keep at most one pending frame. Qt receives the NV12 planes and converts them during rendering. Audio uses the matching Neo input through PipeWire's PulseAudio interface and plays on the default output. The app runs without elevated privileges.
 
