@@ -1,6 +1,7 @@
 // Vetra presents the Elgato Neo capture stream.
 
 #include <QGuiApplication>
+#include <QDebug>
 #include <QIcon>
 #include <QKeySequence>
 #include <QQmlApplicationEngine>
@@ -33,7 +34,20 @@ int main(int argc, char *argv[]) {
     app.installTranslator(&translator);
 
     Theme theme;
-    Backend backend(app.arguments().contains("--demo"));
+    const auto args = app.arguments();
+    Backend backend(args.contains("--demo"));
+    backend.setSmooth(args.contains("--smooth"));
+    backend.setEnhanced(args.contains("--enhance"));
+    if (args.contains("--metrics")) {
+        QObject::connect(&backend, &Backend::outputFpsChanged, &app, [&backend] {
+            if (backend.outputFps())
+                qInfo().nospace() << "Vetra video submissions: " << backend.outputFps() << " FPS";
+        });
+        QObject::connect(&backend, &Backend::changed, &app, [&backend] {
+            if (!backend.active())
+                qInfo().noquote() << backend.status();
+        });
+    }
 
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
@@ -73,7 +87,7 @@ int main(int argc, char *argv[]) {
         });
     }
 
-    if (!app.arguments().contains("--idle"))
+    if (!args.contains("--idle"))
         QTimer::singleShot(0, &backend, &Backend::start);
 
     return app.exec();

@@ -10,20 +10,29 @@ Vetra displays the Elgato Game Capture Neo on the Linux desktop with fullscreen 
 | Esc | Dismiss shortcuts or leave fullscreen |
 | Space | Start or stop capture |
 | M | Toggle mute |
+| G | Toggle 120 FPS interpolation |
+| S | Toggle detail enhancement |
 | ? | Show shortcuts |
 | Q | Quit |
 
-The app requests 1080p60 NV12 directly from V4L2. The GStreamer sink and the GUI handoff each keep at most one pending frame. Qt receives the NV12 planes and converts them during rendering. Audio uses the matching Neo input through PipeWire's PulseAudio interface and plays on the default output. The app runs without elevated privileges.
+The app requests 1080p60 NV12 directly from V4L2. In direct mode, the GStreamer sink and GUI handoff each keep at most one pending frame. Qt receives the NV12 planes and converts them during rendering. Audio uses the matching Neo input through PipeWire's PulseAudio interface and plays on the default output. The app runs without elevated privileges.
+
+The **Video** menu offers two independent effects:
+
+- **120 FPS interpolation** estimates motion between consecutive capture frames and inserts a synthetic midpoint. The Neo still captures up to 60 FPS. Interpolation holds one input frame (about 17 ms at 60 FPS) and skips midpoints on scene cuts, gaps, or missed deadlines. Fast motion, particle effects and HUD elements can show interpolation artifacts.
+- **Enhance detail** uses a GPU shader for contrast-limited sharpening and bicubic upscaling when the output area is larger than the capture. With Qt's software renderer it uses a lightweight luma sharpening filter. These are spatial filters independent of DLSS.
+
+The FPS counter measures submissions to the Qt video sink. Actual presentation also depends on the compositor and display refresh rate. To compare modes, open the same scene on a monitor capable of at least 120 Hz and toggle **G** and **S** independently.
 
 Actual controller-to-screen delay depends on the Neo, USB, compositor and display. To compare apps, switch between them and film the same controller action and screen together with a high-frame-rate camera. The HDMI OUT port provides the direct hardware path to an external display.
 
 ## Build and test on Omarchy
 
-Build dependencies are CMake, a C++ compiler, Qt 6 Base, Declarative and Multimedia, pkg-config, GStreamer 1.28 or later, and GStreamer Base libraries. Video and audio capture also use `gst-plugins-good`, `gst-plugins-base`, `libpulse` and a running PipeWire or PulseAudio session. Install Qt SVG and Wayland support for the Omarchy desktop.
+Build dependencies are CMake, a C++ compiler, Qt 6 Base, Declarative, Multimedia and Shader Tools, pkg-config, GStreamer 1.28 or later, and GStreamer Base libraries. Video and audio capture also use `gst-plugins-good`, `gst-plugins-base`, `libpulse` and a running PipeWire or PulseAudio session. Install Qt SVG and Wayland support for the Omarchy desktop.
 
 ```sh
 bin/test
 cmake --install build --prefix ~/.local
 ```
 
-`vetra --demo` shows a test pattern. With the Neo connected and other capture apps stopped, `VETRA_TEST_HARDWARE=1 bin/test` also checks capture and audio startup on the physical device.
+`vetra --demo` shows a test pattern. Use `vetra --smooth --enhance --metrics` to start with both effects and log changes in submitted FPS. With the Neo connected and other capture apps stopped, `VETRA_TEST_HARDWARE=1 bin/test` also checks capture and audio startup on the physical device.

@@ -63,6 +63,8 @@ ApplicationWindow {
         }
     }
     Shortcut { sequence: "Space"; onActivated: win.toggleCapture() }
+    Shortcut { sequence: "G"; onActivated: backend.smooth = !backend.smooth }
+    Shortcut { sequence: "S"; onActivated: backend.enhanced = !backend.enhanced }
     Shortcut { sequence: "M"; onActivated: backend.muted = !backend.muted }
     Shortcut { sequence: "?"; onActivated: win.helpVisible = !win.helpVisible }
     Shortcut { sequence: "Q"; onActivated: Qt.quit() }
@@ -102,6 +104,28 @@ ApplicationWindow {
                     onClicked: backend.muted = !backend.muted
                 }
                 ToolButton {
+                    id: videoSettings
+                    text: qsTr("Video")
+                    onClicked: videoMenu.open()
+
+                    Menu {
+                        id: videoMenu
+                        y: videoSettings.height
+                        MenuItem {
+                            text: qsTr("120 FPS interpolation")
+                            checkable: true
+                            checked: backend.smooth
+                            onTriggered: backend.smooth = checked
+                        }
+                        MenuItem {
+                            text: qsTr("Enhance detail")
+                            checkable: true
+                            checked: backend.enhanced
+                            onTriggered: backend.enhanced = checked
+                        }
+                    }
+                }
+                ToolButton {
                     text: qsTr("Fullscreen")
                     onClicked: win.toggleFullscreen()
                 }
@@ -113,15 +137,47 @@ ApplicationWindow {
             }
 
             Rectangle {
+                id: videoArea
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 color: "#08090b"
 
+                readonly property bool shaderSupported: GraphicsInfo.api !== GraphicsInfo.Software
+                    && GraphicsInfo.api !== GraphicsInfo.Unknown
+                readonly property bool gpuDetail: shaderSupported && backend.enhanced && backend.live
+                readonly property real sourceWidth: preview.sourceRect.width || 1920
+                readonly property real sourceHeight: preview.sourceRect.height || 1080
+                readonly property real fit: Math.min(width / sourceWidth, height / sourceHeight)
+
+                onShaderSupportedChanged: backend.setGpuDetailSupported(shaderSupported)
+
                 VideoOutput {
                     id: preview
-                    anchors.fill: parent
-                    fillMode: VideoOutput.PreserveAspectFit
-                    Component.onCompleted: backend.setVideoSink(videoSink)
+                    anchors.centerIn: parent
+                    width: videoArea.gpuDetail ? videoArea.sourceWidth : parent.width
+                    height: videoArea.gpuDetail ? videoArea.sourceHeight : parent.height
+                    fillMode: videoArea.gpuDetail ? VideoOutput.Stretch : VideoOutput.PreserveAspectFit
+                    Component.onCompleted: {
+                        backend.setVideoSink(videoSink)
+                        backend.setGpuDetailSupported(videoArea.shaderSupported)
+                    }
+                }
+
+                ShaderEffect {
+                    anchors.centerIn: parent
+                    visible: videoArea.gpuDetail
+                    width: videoArea.sourceWidth * videoArea.fit
+                    height: videoArea.sourceHeight * videoArea.fit
+                    property size sourceSize: Qt.size(videoArea.sourceWidth, videoArea.sourceHeight)
+                    property real upscale: videoArea.fit * win.screen.devicePixelRatio > 1.01 ? 1.0 : 0.0
+                    property var source: ShaderEffectSource {
+                        sourceItem: videoArea.gpuDetail ? preview : null
+                        textureSize: Qt.size(videoArea.sourceWidth, videoArea.sourceHeight)
+                        hideSource: videoArea.gpuDetail
+                        smooth: true
+                        visible: false
+                    }
+                    fragmentShader: "qrc:/src/shaders/detail.frag.qsb"
                 }
 
                 HoverHandler {
@@ -166,6 +222,8 @@ ApplicationWindow {
                         Label { text: qsTr("Esc   Close shortcuts or leave fullscreen") }
                         Label { text: qsTr("Space   Start or stop capture") }
                         Label { text: qsTr("M   Mute or unmute") }
+                        Label { text: qsTr("G   Toggle 120 FPS interpolation") }
+                        Label { text: qsTr("S   Toggle detail enhancement") }
                         Label { text: qsTr("Q   Quit") }
                     }
                 }
@@ -186,6 +244,10 @@ ApplicationWindow {
                     text: win.audioStatus || win.streamStatus
                     Layout.fillWidth: true
                     elide: Text.ElideRight
+                }
+                Label {
+                    visible: backend.live && backend.outputFps > 0
+                    text: qsTr("%1 FPS submitted").arg(backend.outputFps)
                 }
             }
         }

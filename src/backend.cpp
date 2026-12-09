@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "framemotion.h"
 
 #include <QDir>
 #include <QProcess>
@@ -38,6 +39,11 @@ GstElement *makePipeline(const char *description, QString &error) {
 
 Backend::Backend(bool demo, QObject *parent) : QObject(parent), m_demo(demo) {
     gst_init(nullptr, nullptr);
+    m_midpointTimer.setSingleShot(true);
+    m_midpointTimer.setTimerType(Qt::PreciseTimer);
+    connect(&m_midpointTimer, &QTimer::timeout, this, [this] {
+        publish(std::exchange(m_midpoint, {}));
+    });
 }
 
 Backend::~Backend() {
@@ -75,7 +81,7 @@ void Backend::start() {
         return;
     }
 
-    const QByteArray description = QByteArray(m_demo ? "videotestsrc is-live=true pattern=smpte"
+    const QByteArray description = QByteArray(m_demo ? "videotestsrc is-live=true pattern=smpte horizontal-speed=4"
                                                      : "v4l2src name=capture io-mode=mmap")
         + " ! video/x-raw,format=NV12,width=1920,height=1080,framerate=60/1"
           " ! appsink name=frames sync=false max-buffers=1 leaky-type=downstream"
@@ -128,9 +134,15 @@ void Backend::stop() {
     stopPipeline(m_video);
     {
         const std::lock_guard lock(m_frameMutex);
-        if (auto *sample = std::exchange(m_latest, nullptr))
-            gst_sample_unref(sample);
+        m_latest = {};
     }
+    m_previousFrame = {};
+    m_midpointTimer.stop();
+    m_midpoint = {};
+    m_frameCount = 0;
+    m_fpsWindow = {};
+    if (std::exchange(m_outputFps, 0))
+        emit outputFpsChanged();
     m_live = false;
     if (m_sink)
         m_sink->setVideoFrame({});
@@ -171,30 +183,13 @@ bool Backend::watch(GstElement *pipeline, bool audio) {
     return gst_element_set_state(pipeline, GST_STATE_PLAYING) != GST_STATE_CHANGE_FAILURE;
 }
 
-void Backend::acceptFrame(GstSample *sample) {
-    const std::lock_guard lock(m_frameMutex);
-    if (auto *previous = std::exchange(m_latest, sample))
-        gst_sample_unref(previous);
-    // A slow GUI gets the newest frame instead of playing through a backlog.
-    if (!std::exchange(m_frameQueued, true))
-        QMetaObject::invokeMethod(this, &Backend::presentFrame, Qt::QueuedConnection);
-}
-
-void Backend::presentFrame() {
-    std::unique_ptr<GstSample, decltype(&gst_sample_unref)> sample(nullptr, gst_sample_unref);
-    {
-        const std::lock_guard lock(m_frameMutex);
-        m_frameQueued = false;
-        sample.reset(std::exchange(m_latest, nullptr));
-    }
-    if (!sample || !m_sink)
-        return;
-
+namespace {
+QVideoFrame copyFrame(GstSample *sample) {
     GstVideoInfo info{};
     GstVideoFrame source{};
-    if (!gst_video_info_from_caps(&info, gst_sample_get_caps(sample.get()))
-        || !gst_video_frame_map(&source, &info, gst_sample_get_buffer(sample.get()), GST_MAP_READ))
-        return;
+    if (!gst_video_info_from_caps(&info, gst_sample_get_caps(sample))
+        || !gst_video_frame_map(&source, &info, gst_sample_get_buffer(sample), GST_MAP_READ))
+        return {};
 
     const int width = GST_VIDEO_FRAME_WIDTH(&source);
     const int height = GST_VIDEO_FRAME_HEIGHT(&source);
@@ -223,11 +218,115 @@ void Backend::presentFrame() {
     }
     gst_video_frame_unmap(&source);
 
-    if (mapped) {
-        m_sink->setVideoFrame(frame);
-        if (!std::exchange(m_live, true))
-            emit changed();
+    if (!mapped)
+        return {};
+    const auto timestamp = GST_BUFFER_PTS(gst_sample_get_buffer(sample));
+    if (GST_CLOCK_TIME_IS_VALID(timestamp))
+        frame.setStartTime(static_cast<qint64>(timestamp / GST_USECOND));
+    return frame;
+}
+}
+
+void Backend::acceptFrame(GstSample *sample) {
+    const std::unique_ptr<GstSample, decltype(&gst_sample_unref)> owned(sample, gst_sample_unref);
+    Presentation next;
+    next.captured = Clock::now();
+    next.effects = m_effects.load();
+    next.first = copyFrame(owned.get());
+    if (!next.first.isValid())
+        return;
+
+    if ((next.effects & (Enhanced | GpuDetail)) == Enhanced)
+        sharpenFrame(next.first);
+
+    if (next.effects != m_previousEffects)
+        m_previousFrame = {};
+    m_previousEffects = next.effects;
+
+    if (next.effects & Smooth) {
+        auto earlier = std::exchange(m_previousFrame, next.first);
+        const auto gap = next.first.startTime() - earlier.startTime();
+        // A dropped source frame should never be stretched over a normal interval.
+        if (!earlier.isValid())
+            return;
+        if (earlier.startTime() >= 0 && gap >= 8000 && gap <= 25000)
+            next.midpoint = interpolateFrame(earlier, next.first);
+        next.first = std::move(earlier);
     }
+
+    const std::lock_guard lock(m_frameMutex);
+    m_latest = std::move(next);
+    // A slow GUI gets the newest pair instead of playing through a backlog.
+    if (!std::exchange(m_frameQueued, true))
+        QMetaObject::invokeMethod(this, &Backend::presentFrame, Qt::QueuedConnection);
+}
+
+void Backend::presentFrame() {
+    Presentation next;
+    {
+        const std::lock_guard lock(m_frameMutex);
+        m_frameQueued = false;
+        next = std::exchange(m_latest, {});
+    }
+    if (!next.first.isValid() || next.effects != m_effects.load())
+        return;
+    m_midpointTimer.stop();
+    m_midpoint = {};
+    publish(std::move(next.first));
+
+    const auto remaining = next.captured + std::chrono::microseconds(8333) - Clock::now();
+    if (next.midpoint.isValid() && remaining > Clock::duration::zero()) {
+        m_midpoint = std::move(next.midpoint);
+        m_midpointTimer.start(std::chrono::ceil<std::chrono::milliseconds>(remaining));
+    }
+}
+
+void Backend::publish(QVideoFrame frame) {
+    if (!frame.isValid() || !m_sink)
+        return;
+    m_sink->setVideoFrame(frame);
+    if (!std::exchange(m_live, true))
+        emit changed();
+
+    const auto now = Clock::now();
+    if (m_frameCount == 0)
+        m_fpsWindow = now;
+    ++m_frameCount;
+    const auto elapsed = now - m_fpsWindow;
+    if (elapsed >= std::chrono::seconds(1)) {
+        const int fps = qRound((m_frameCount - 1) / std::chrono::duration<double>(elapsed).count());
+        m_frameCount = 1;
+        m_fpsWindow = now;
+        if (std::exchange(m_outputFps, fps) != fps)
+            emit outputFpsChanged();
+    }
+}
+
+void Backend::setSmooth(bool enabled) {
+    setEffect(Smooth, enabled);
+}
+
+void Backend::setEnhanced(bool enabled) {
+    setEffect(Enhanced, enabled);
+}
+
+void Backend::setGpuDetailSupported(bool supported) {
+    setEffect(GpuDetail, supported);
+}
+
+void Backend::setEffect(unsigned effect, bool enabled) {
+    const unsigned before = m_effects.load();
+    const unsigned after = enabled ? before | effect : before & ~effect;
+    if (before == after)
+        return;
+    // Upper bits identify mode changes, including a quick toggle off and on.
+    m_effects.store(after + 8);
+    m_midpointTimer.stop();
+    m_midpoint = {};
+    m_frameCount = 0;
+    if (std::exchange(m_outputFps, 0))
+        emit outputFpsChanged();
+    emit changed();
 }
 
 void Backend::findAudio(const QString &deviceId) {

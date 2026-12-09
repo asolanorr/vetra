@@ -16,6 +16,7 @@
 #include <QVideoFrameFormat>
 
 #include "backend.h"
+#include "framemotion.h"
 #include "theme.h"
 #include "translator.h"
 
@@ -184,6 +185,52 @@ private slots:
             QVERIFY(!backend.live());
             QVERIFY(!sink.videoFrame().isValid());
         }
+    }
+
+    void interpolationSkipsCutsAndTimestampsMidpoints() {
+        const QVideoFrameFormat format(QSize(128, 128), QVideoFrameFormat::Format_NV12);
+        const auto solid = [&](uchar luma, qint64 timestamp) {
+            QVideoFrame frame(format);
+            if (frame.map(QVideoFrame::WriteOnly)) {
+                for (int y = 0; y < frame.height(); ++y)
+                    std::fill_n(frame.bits(0) + y * frame.bytesPerLine(0), frame.width(), luma);
+                for (int y = 0; y < frame.height() / 2; ++y)
+                    std::fill_n(frame.bits(1) + y * frame.bytesPerLine(1), frame.width(), 128);
+                frame.unmap();
+            }
+            frame.setStartTime(timestamp);
+            return frame;
+        };
+        const auto dark = solid(32, 0);
+        const auto lighter = solid(52, 16666);
+        auto midpoint = interpolateFrame(dark, lighter);
+        QVERIFY(midpoint.map(QVideoFrame::ReadOnly));
+        QCOMPARE(midpoint.startTime(), 8333);
+        QCOMPARE(midpoint.bits(0)[0], 42);
+        midpoint.unmap();
+        QVERIFY(!interpolateFrame(dark, solid(210, 16666)).isValid());
+    }
+
+    void smoothModeSubmitsIntermediateFrames() {
+        const bool hardware = qEnvironmentVariableIsSet("VETRA_TEST_HARDWARE");
+        Backend backend(!hardware);
+        QVideoSink sink;
+        backend.setVideoSink(&sink);
+        backend.setSmooth(true);
+        backend.setEnhanced(true);
+        backend.start();
+        QTRY_VERIFY_WITH_TIMEOUT(backend.live() || !backend.active(), 4500);
+        QVERIFY2(backend.live(), qPrintable(backend.status()));
+        QSignalSpy fpsChanged(&backend, &Backend::outputFpsChanged);
+        if (!backend.outputFps())
+            QVERIFY(fpsChanged.wait(3500));
+        qInfo() << "1080p submitted FPS with interpolation and enhancement:" << backend.outputFps();
+        QVERIFY(backend.outputFps() > 90);
+        backend.setSmooth(false);
+        // The reset is synchronous. Wait for the next measured interval.
+        QVERIFY(fpsChanged.wait(3500));
+        QVERIFY(backend.outputFps() >= 50 && backend.outputFps() <= 65);
+        backend.stop();
     }
 
     void themeFallsBack() {
@@ -402,6 +449,10 @@ private slots:
         QTRY_VERIFY(backend.live());
         QTest::keyClick(window, Qt::Key_M);
         QVERIFY(backend.muted());
+        QTest::keyClick(window, Qt::Key_G);
+        QVERIFY(backend.smooth());
+        QTest::keyClick(window, Qt::Key_S);
+        QVERIFY(backend.enhanced());
 
         QTest::keyClick(window, Qt::Key_F11);
         QTRY_COMPARE(window->visibility(), QWindow::FullScreen);

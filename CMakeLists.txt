@@ -9,7 +9,7 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 DBus Test Multimedia)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 DBus Test Multimedia ShaderTools)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(GST REQUIRED IMPORTED_TARGET gstreamer-app-1.0>=1.28 gstreamer-video-1.0)
 
@@ -25,11 +25,13 @@ target_compile_options(vetra_core PUBLIC -Wall -Wextra)
 
 add_executable(vetra src/main.cpp src/resources.qrc)
 target_link_libraries(vetra PRIVATE vetra_core)
+qt_add_shaders(vetra "vetra-shaders" PREFIX "/" FILES src/shaders/detail.frag)
 
 # The tests load the real Main.qml, so they carry the resources too.
 enable_testing()
 add_executable(vetra_tests tests/vetra_tests.cpp src/resources.qrc)
 target_link_libraries(vetra_tests PRIVATE vetra_core Qt6::Test)
+qt_add_shaders(vetra_tests "vetra-test-shaders" PREFIX "/" FILES src/shaders/detail.frag)
 add_test(NAME vetra_tests COMMAND vetra_tests)
 set_tests_properties(vetra_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 
