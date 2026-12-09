@@ -8,6 +8,7 @@
 
 #include <gst/app/gstappsink.h>
 #include <gst/video/video.h>
+#include <algorithm>
 #include <cstring>
 #include <memory>
 #include <utility>
@@ -42,8 +43,10 @@ Backend::Backend(bool demo, QObject *parent) : QObject(parent), m_demo(demo) {
     m_midpointTimer.setSingleShot(true);
     m_midpointTimer.setTimerType(Qt::PreciseTimer);
     connect(&m_midpointTimer, &QTimer::timeout, this, [this] {
-        publish(std::exchange(m_midpoint, {}));
+        publish(std::exchange(m_midpoint, {}), m_midpointCaptured);
     });
+    m_metricsTimer.setInterval(500);
+    connect(&m_metricsTimer, &QTimer::timeout, this, &Backend::collectMetrics);
 }
 
 Backend::~Backend() {
@@ -120,6 +123,7 @@ void Backend::start() {
     }
     if (!m_demo)
         findAudio(deviceId);
+    resetMetrics();
     emit changed();
 }
 
@@ -144,6 +148,7 @@ void Backend::stop() {
     if (std::exchange(m_outputFps, 0))
         emit outputFpsChanged();
     m_live = false;
+    resetMetrics();
     if (m_sink)
         m_sink->setVideoFrame({});
     emit changed();
@@ -230,14 +235,15 @@ QVideoFrame copyFrame(GstSample *sample) {
 void Backend::acceptFrame(GstSample *sample) {
     const std::unique_ptr<GstSample, decltype(&gst_sample_unref)> owned(sample, gst_sample_unref);
     Presentation next;
-    next.captured = Clock::now();
+    next.firstCaptured = next.captured = Clock::now();
+    m_captureCount.fetch_add(1, std::memory_order_relaxed);
     next.effects = m_effects.load();
     next.first = copyFrame(owned.get());
     if (!next.first.isValid())
         return;
 
     if ((next.effects & (Enhanced | GpuDetail)) == Enhanced)
-        sharpenFrame(next.first);
+        sharpenFrame(next.first, sharpness());
 
     if (next.effects != m_previousEffects)
         m_previousFrame = {};
@@ -245,6 +251,7 @@ void Backend::acceptFrame(GstSample *sample) {
 
     if (next.effects & Smooth) {
         auto earlier = std::exchange(m_previousFrame, next.first);
+        const auto earlierCaptured = std::exchange(m_previousCaptured, next.captured);
         const auto gap = next.first.startTime() - earlier.startTime();
         // A dropped source frame should never be stretched over a normal interval.
         if (!earlier.isValid())
@@ -252,6 +259,8 @@ void Backend::acceptFrame(GstSample *sample) {
         if (earlier.startTime() >= 0 && gap >= 8000 && gap <= 25000)
             next.midpoint = interpolateFrame(earlier, next.first);
         next.first = std::move(earlier);
+        next.firstCaptured = earlierCaptured;
+        next.midpointCaptured = earlierCaptured + (next.captured - earlierCaptured) / 2;
     }
 
     const std::lock_guard lock(m_frameMutex);
@@ -272,18 +281,23 @@ void Backend::presentFrame() {
         return;
     m_midpointTimer.stop();
     m_midpoint = {};
-    publish(std::move(next.first));
+    publish(std::move(next.first), next.firstCaptured);
 
     const auto remaining = next.captured + std::chrono::microseconds(8333) - Clock::now();
     if (next.midpoint.isValid() && remaining > Clock::duration::zero()) {
         m_midpoint = std::move(next.midpoint);
+        m_midpointCaptured = next.midpointCaptured;
         m_midpointTimer.start(std::chrono::ceil<std::chrono::milliseconds>(remaining));
     }
 }
 
-void Backend::publish(QVideoFrame frame) {
+void Backend::publish(QVideoFrame frame, Clock::time_point captured) {
     if (!frame.isValid() || !m_sink)
         return;
+    {
+        const std::lock_guard lock(m_metricsMutex);
+        m_pendingRender = {m_pendingRender.serial + 1, captured};
+    }
     m_sink->setVideoFrame(frame);
     if (!std::exchange(m_live, true))
         emit changed();
@@ -300,6 +314,77 @@ void Backend::publish(QVideoFrame frame) {
         if (std::exchange(m_outputFps, fps) != fps)
             emit outputFpsChanged();
     }
+}
+
+void Backend::setRenderWindow(QQuickWindow *window) {
+    connect(window, &QQuickWindow::beforeSynchronizing, this, [this] {
+        const std::lock_guard lock(m_metricsMutex);
+        m_syncedRender = m_pendingRender;
+    }, Qt::DirectConnection);
+    connect(window, &QQuickWindow::frameSwapped, this, [this] {
+        const auto now = Clock::now();
+        const std::lock_guard lock(m_metricsMutex);
+        if (m_syncedRender.serial == m_lastRender)
+            return;
+        m_lastRender = m_syncedRender.serial;
+        if (m_syncedRender.captured == Clock::time_point{})
+            return;
+        ++m_renderCount;
+        m_renderLatency += std::chrono::duration_cast<std::chrono::microseconds>(now - m_syncedRender.captured);
+    }, Qt::DirectConnection);
+}
+
+void Backend::setShowMetrics(bool enabled) {
+    if (m_showMetrics == enabled)
+        return;
+    m_showMetrics = enabled;
+    resetMetrics();
+    emit changed();
+}
+
+void Backend::resetMetrics() {
+    m_captureCount.exchange(0, std::memory_order_relaxed);
+    {
+        const std::lock_guard lock(m_metricsMutex);
+        m_lastRender = m_pendingRender.serial;
+        m_pendingRender.captured = {};
+        m_syncedRender = m_pendingRender;
+        m_renderCount = 0;
+        m_renderLatency = {};
+    }
+    m_metrics.clear();
+    m_metricsWindow = Clock::now();
+    if (m_showMetrics && active())
+        m_metricsTimer.start();
+    else
+        m_metricsTimer.stop();
+    emit metricsChanged();
+}
+
+void Backend::collectMetrics() {
+    const auto elapsed = std::chrono::duration<double>(Clock::now() - m_metricsWindow).count();
+    m_metricsWindow = Clock::now();
+    const int captured = m_captureCount.exchange(0, std::memory_order_relaxed);
+    int rendered;
+    std::chrono::microseconds latency;
+    {
+        const std::lock_guard lock(m_metricsMutex);
+        rendered = std::exchange(m_renderCount, 0);
+        latency = std::exchange(m_renderLatency, {});
+    }
+    m_metrics = {
+        {"capture", captured / elapsed},
+        {"render", rendered / elapsed},
+    };
+    if (rendered > 0)
+        m_metrics["latency"] = latency.count() / (1000.0 * rendered);
+    emit metricsChanged();
+}
+
+void Backend::setSharpness(int strength) {
+    const int clamped = std::clamp(strength, 10, 100);
+    if (m_sharpness.exchange(clamped) != clamped)
+        emit changed();
 }
 
 void Backend::setSmooth(bool enabled) {

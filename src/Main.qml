@@ -13,6 +13,7 @@ ApplicationWindow {
     visible: true
     title: "Vetra"
     color: theme.background
+    Component.onCompleted: backend.setRenderWindow(win)
 
     Material.theme: theme.light ? Material.Light : Material.Dark
     Material.accent: theme.accent
@@ -29,6 +30,16 @@ ApplicationWindow {
     readonly property string audioStatus: {
         void translator.language
         return backend.audioStatus
+    }
+
+    component SharpnessOption: MenuItem {
+        required property int strength
+        checkable: true
+        checked: backend.sharpness === strength
+        onTriggered: {
+            backend.sharpness = strength
+            backend.enhanced = true
+        }
     }
 
     function toggleFullscreen() {
@@ -63,6 +74,7 @@ ApplicationWindow {
         }
     }
     Shortcut { sequence: "Space"; onActivated: win.toggleCapture() }
+    Shortcut { sequence: "I"; onActivated: backend.showMetrics = !backend.showMetrics }
     Shortcut { sequence: "G"; onActivated: backend.smooth = !backend.smooth }
     Shortcut { sequence: "S"; onActivated: backend.enhanced = !backend.enhanced }
     Shortcut { sequence: "M"; onActivated: backend.muted = !backend.muted }
@@ -123,6 +135,18 @@ ApplicationWindow {
                             checked: backend.enhanced
                             onTriggered: backend.enhanced = checked
                         }
+                        Menu {
+                            title: qsTr("Sharpness strength")
+                            SharpnessOption { text: qsTr("Low"); strength: 30 }
+                            SharpnessOption { text: qsTr("Medium"); strength: 70 }
+                            SharpnessOption { text: qsTr("High"); strength: 100 }
+                        }
+                        MenuItem {
+                            text: qsTr("Fullscreen metrics")
+                            checkable: true
+                            checked: backend.showMetrics
+                            onTriggered: backend.showMetrics = checked
+                        }
                     }
                 }
                 ToolButton {
@@ -169,6 +193,7 @@ ApplicationWindow {
                     width: videoArea.sourceWidth * videoArea.fit
                     height: videoArea.sourceHeight * videoArea.fit
                     property size sourceSize: Qt.size(videoArea.sourceWidth, videoArea.sourceHeight)
+                    property real sharpness: backend.sharpness / 100.0
                     property real upscale: videoArea.fit * win.screen.devicePixelRatio > 1.01 ? 1.0 : 0.0
                     property var source: ShaderEffectSource {
                         sourceItem: videoArea.gpuDetail ? preview : null
@@ -178,6 +203,43 @@ ApplicationWindow {
                         visible: false
                     }
                     fragmentShader: "qrc:/src/shaders/detail.frag.qsb"
+                }
+
+                Rectangle {
+                    id: metricsHud
+                    objectName: "metricsHud"
+                    visible: win.full && backend.showMetrics && !win.helpVisible
+                    anchors.top: parent.top
+                    anchors.right: parent.right
+                    anchors.margins: 18
+                    width: metricsColumn.implicitWidth + 28
+                    height: metricsColumn.implicitHeight + 20
+                    radius: theme.radius
+                    color: "#df12141a"
+                    border.color: "#50ffffff"
+
+                    function number(value, digits) {
+                        return value === undefined ? "—" : Number(value).toLocaleString(Qt.locale(), "f", digits)
+                    }
+
+                    Column {
+                        id: metricsColumn
+                        anchors.centerIn: parent
+                        spacing: 4
+
+                        Label {
+                            color: "#f2f3f5"
+                            text: qsTr("Capture  %1 FPS").arg(metricsHud.number(backend.metrics.capture, 0))
+                        }
+                        Label {
+                            color: "#f2f3f5"
+                            text: qsTr("Rendered video  %1 FPS").arg(metricsHud.number(backend.metrics.render, 0))
+                        }
+                        Label {
+                            color: "#f2f3f5"
+                            text: qsTr("Capture to render  %1 ms").arg(metricsHud.number(backend.metrics.latency, 1))
+                        }
+                    }
                 }
 
                 HoverHandler {
@@ -224,6 +286,7 @@ ApplicationWindow {
                         Label { text: qsTr("M   Mute or unmute") }
                         Label { text: qsTr("G   Toggle 120 FPS interpolation") }
                         Label { text: qsTr("S   Toggle detail enhancement") }
+                        Label { text: qsTr("I   Toggle fullscreen metrics") }
                         Label { text: qsTr("Q   Quit") }
                     }
                 }

@@ -155,9 +155,10 @@ QVideoFrame interpolateFrame(QVideoFrame earlier, QVideoFrame later) {
     return midpoint;
 }
 
-void sharpenFrame(QVideoFrame &frame) {
+void sharpenFrame(QVideoFrame &frame, int strength) {
     if (!frame.map(QVideoFrame::ReadWrite))
         return;
+    const int gain = (strength * 256 + 25) / 50;
     const int stride = frame.bytesPerLine(0);
     const int width = frame.width();
     const int height = frame.height();
@@ -174,10 +175,11 @@ void sharpenFrame(QVideoFrame &frame) {
             const int last = current[x + 1];
             const int up = previous[x];
             const int down = below[x];
-            const int detail = (4 * center - first - last - up - down) / 8;
+            const int detail = (4 * center - first - last - up - down) * gain / 1024;
             const int low = std::min({center, first, last, up, down});
             const int high = std::max({center, first, last, up, down});
-            row[x] = std::clamp(center + detail, low, high);
+            row[x] = std::clamp(center + detail, std::max(0, low - strength / 12),
+                                std::min(255, high + strength / 12));
         }
         previous.swap(current);
     }

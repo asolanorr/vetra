@@ -7,6 +7,7 @@ layout(std140, binding = 0) uniform Parameters {
     float qt_Opacity;
     vec2 sourceSize;
     float upscale;
+    float sharpness;
 };
 layout(binding = 1) uniform sampler2D source;
 
@@ -54,5 +55,6 @@ void main()
     vec3 rgb = upscale > 0.5 ? clamp(bicubic(uv), low, high) : center;
     float detail = dot(center - 0.25 * (left + right + top + bottom),
                        vec3(0.2126, 0.7152, 0.0722));
-    fragColor = vec4(clamp(rgb + 0.35 * detail, low, high), 1.0) * qt_Opacity;
+    fragColor = vec4(clamp(rgb + 2.0 * sharpness * detail, max(low - 0.03 * sharpness, 0.0),
+                           min(high + 0.03 * sharpness, 1.0)), 1.0) * qt_Opacity;
 }

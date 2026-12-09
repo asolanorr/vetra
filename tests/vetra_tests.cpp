@@ -456,6 +456,17 @@ private slots:
 
         QTest::keyClick(window, Qt::Key_F11);
         QTRY_COMPARE(window->visibility(), QWindow::FullScreen);
+        auto *hud = window->findChild<QQuickItem *>("metricsHud");
+        QVERIFY(hud);
+        QVERIFY(!hud->isVisible());
+        QTest::keyClick(window, Qt::Key_I);
+        QVERIFY(hud->isVisible());
+        QTRY_VERIFY(backend.metrics().contains("capture"));
+        QVERIFY(backend.metrics().value("capture").toDouble() > 0);
+        QTest::keyClick(window, Qt::Key_I);
+        QVERIFY(!hud->isVisible());
+        QVERIFY(backend.metrics().isEmpty());
+
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_COMPARE(window->visibility(), QWindow::Windowed);
 

@@ -11,6 +11,7 @@ Vetra displays the Elgato Game Capture Neo on the Linux desktop with fullscreen 
 | Space | Start or stop capture |
 | M | Toggle mute |
 | G | Toggle 120 FPS interpolation |
+| I | Toggle fullscreen metrics |
 | S | Toggle detail enhancement |
 | ? | Show shortcuts |
 | Q | Quit |
@@ -20,9 +21,11 @@ The app requests 1080p60 NV12 directly from V4L2. In direct mode, the GStreamer 
 The **Video** menu offers two independent effects:
 
 - **120 FPS interpolation** estimates motion between consecutive capture frames and inserts a synthetic midpoint. The Neo still captures up to 60 FPS. Interpolation holds one input frame (about 17 ms at 60 FPS) and skips midpoints on scene cuts, gaps, or missed deadlines. Fast motion, particle effects and HUD elements can show interpolation artifacts.
-- **Enhance detail** uses a GPU shader for contrast-limited sharpening and bicubic upscaling when the output area is larger than the capture. With Qt's software renderer it uses a lightweight luma sharpening filter. These are spatial filters independent of DLSS.
+- **Enhance detail** uses a GPU shader for contrast-limited sharpening and bicubic upscaling when the output area is larger than the capture. Choose Low, Medium, or High under **Video → Sharpness strength**. With Qt's software renderer it uses a lightweight luma sharpening filter. These are spatial filters independent of DLSS.
 
-The FPS counter measures submissions to the Qt video sink. Actual presentation also depends on the compositor and display refresh rate. To compare modes, open the same scene on a monitor capable of at least 120 Hz and toggle **G** and **S** independently.
+The fullscreen overlay, toggled with **I** or the Video menu, measures capture callbacks, distinct game frames queued for presentation by Qt, and the average time between the two over a half-second sample. Generated frames use the midpoint of the arrival times of their two source frames as their reference. This measurement excludes delay before arrival at Vetra and time after Qt queues the rendered frame.
+
+The windowed FPS counter measures submissions to the Qt video sink. Actual presentation also depends on the compositor and display refresh rate. To compare modes, open the same scene on a monitor capable of at least 120 Hz and toggle **G** and **S** independently.
 
 Actual controller-to-screen delay depends on the Neo, USB, compositor and display. To compare apps, switch between them and film the same controller action and screen together with a high-frame-rate camera. The HDMI OUT port provides the direct hardware path to an external display.
 
