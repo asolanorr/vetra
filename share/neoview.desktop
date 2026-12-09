@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Neo View
+Comment=Play from an Elgato Game Capture Neo
+Comment[es]=Juega con una Elgato Game Capture Neo
+Exec=neoview
+Icon=neoview
+Terminal=false
+Categories=AudioVideo;Video;
+StartupWMClass=neoview
