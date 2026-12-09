@@ -1,4 +1,4 @@
-// Neo View presents the Elgato Neo capture stream.
+// Vetra presents the Elgato Neo capture stream.
 
 #include <QGuiApplication>
 #include <QIcon>
@@ -16,14 +16,14 @@
 
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
-    app.setApplicationName("neoview");
+    app.setApplicationName("vetra");
     app.setApplicationVersion("0.1.0");
 
-    // Matches the window to neoview.desktop, so the compositor (Wayland app_id)
+    // Matches the window to vetra.desktop, so the compositor (Wayland app_id)
     // and the launcher pick up the installed icon. The compiled-in copy covers
     // a run from build/, and needs qt6-svg's icon engine.
-    app.setDesktopFileName("neoview");
-    app.setWindowIcon(QIcon::fromTheme("neoview", QIcon(":/neoview.svg")));
+    app.setDesktopFileName("vetra");
+    app.setWindowIcon(QIcon::fromTheme("vetra", QIcon(":/vetra.svg")));
 
     QQuickStyle::setStyle("Material");
 

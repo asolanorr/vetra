@@ -152,14 +152,14 @@ QMap<QString, bool> translatables(const QString &folder, QStringList *problems) 
 
 } // namespace
 
-class NeoViewTests : public QObject {
+class VetraTests : public QObject {
     Q_OBJECT
 
 private slots:
     void initTestCase() { QQuickStyle::setStyle("Material"); }
 
     void captureDeliversFramesAndRestarts() {
-        const bool hardware = qEnvironmentVariableIsSet("NEOVIEW_TEST_HARDWARE");
+        const bool hardware = qEnvironmentVariableIsSet("VETRA_TEST_HARDWARE");
         Backend backend(!hardware);
         QVideoSink sink;
         backend.setVideoSink(&sink);
@@ -420,5 +420,5 @@ private slots:
     }
 };
 
-QTEST_MAIN(NeoViewTests)
-#include "neoview_tests.moc"
+QTEST_MAIN(VetraTests)
+#include "vetra_tests.moc"

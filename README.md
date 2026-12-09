@@ -1,8 +1,8 @@
-# Neo View
+# Vetra
 
-![Neo View displaying a test pattern](share/preview.png)
+![Vetra displaying a test pattern](share/preview.png)
 
-Neo View displays the Elgato Game Capture Neo on the Linux desktop with fullscreen video and local audio. Connect the PS5 to HDMI IN and the Neo to a USB 3 port. Start Neo View from the app launcher. If OBS or another camera app already owns the capture device, release it there and press **Start**.
+Vetra displays the Elgato Game Capture Neo on the Linux desktop with fullscreen video and local audio. Connect the PS5 to HDMI IN and the Neo to a USB 3 port. Start Vetra from the app launcher. If OBS or another camera app already owns the capture device, release it there and press **Start**.
 
 | Key | Action |
 | --- | --- |
@@ -26,4 +26,4 @@ bin/test
 cmake --install build --prefix ~/.local
 ```
 
-`neoview --demo` shows a test pattern. With the Neo connected and other capture apps stopped, `NEOVIEW_TEST_HARDWARE=1 bin/test` also checks capture and audio startup on the physical device.
+`vetra --demo` shows a test pattern. With the Neo connected and other capture apps stopped, `VETRA_TEST_HARDWARE=1 bin/test` also checks capture and audio startup on the physical device.

@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=Neo View
+Name=Vetra
 Comment=Play from an Elgato Game Capture Neo
 Comment[es]=Juega con una Elgato Game Capture Neo
-Exec=neoview
-Icon=neoview
+Exec=vetra
+Icon=vetra
 Terminal=false
 Categories=AudioVideo;Video;
-StartupWMClass=neoview
+StartupWMClass=vetra

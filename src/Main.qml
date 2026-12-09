@@ -11,7 +11,7 @@ ApplicationWindow {
     minimumWidth: 530
     minimumHeight: 340
     visible: true
-    title: "Neo View"
+    title: "Vetra"
     color: theme.background
 
     Material.theme: theme.light ? Material.Light : Material.Dark
@@ -86,7 +86,7 @@ ApplicationWindow {
                 spacing: 10
 
                 Label {
-                    text: "Neo View"
+                    text: "Vetra"
                     color: theme.foreground
                     font.pixelSize: 20
                     font.weight: Font.DemiBold
