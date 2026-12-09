@@ -12,7 +12,7 @@ jobs:
   test:
     name: Build and test
     runs-on: ubuntu-latest
-    # The app ships as an Arch package built against Arch's Qt, so it's tested there.
+    # Test against the Arch packages listed in the source installation guide.
     container: archlinux:latest
     defaults:
       run:
@@ -23,7 +23,7 @@ jobs:
 
       - uses: actions/checkout@v4
 
-      - name: Install the package's dependencies
+      - name: Install build and test dependencies
         run: |
           pacman -S --noconfirm --needed base-devel cmake dbus qt6-base qt6-declarative qt6-multimedia qt6-shadertools qt6-svg gstreamer gst-plugins-base gst-plugins-base-libs gst-plugins-good ffmpeg ttf-dejavu
 
